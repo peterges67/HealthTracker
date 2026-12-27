@@ -1,32 +1,41 @@
 name: Build HealthTracker APK
-
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-
+    paths:
+      - 'HealthTracker_APK_Projekt.zip'
+      - '.github/workflows/build.yml'
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Extract project
-        run: unzip -o HealthTracker_APK_Projekt.zip
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Build APK
-        run: gradle assembleDebug
-
+      - name: Extract project
+        run: unzip -q HealthTracker_APK_Projekt.zip -d project
+      - name: Restore signing key and build
+        env:
+          HT_KEYSTORE_BASE64: ${{ secrets.HT_KEYSTORE_BASE64 }}
+          HT_KEYSTORE_PASSWORD: ${{ secrets.HT_KEYSTORE_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$HT_KEYSTORE_BASE64" && test -n "$HT_KEYSTORE_PASSWORD"
+          umask 077
+          export HT_KEYSTORE_PATH="$RUNNER_TEMP/healthtracker.p12"
+          trap 'rm -f "$HT_KEYSTORE_PATH"' EXIT
+          printf '%s' "$HT_KEYSTORE_BASE64" | base64 --decode > "$HT_KEYSTORE_PATH"
+          cd project
+          gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: HealthTracker-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: project/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
